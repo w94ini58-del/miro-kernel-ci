@@ -34,7 +34,9 @@ jobs:
 
       - name: 装构建工具
         run: |
-          brew install make unifdef
+          brew install make unifdef coreutils
+          echo "$(brew --prefix)/opt/coreutils/libexec/gnubin" >> "$GITHUB_PATH"
+          nproc
           echo "$(brew --prefix)/opt/make/libexec/gnubin" >> "$GITHUB_PATH"
           gmake --version | head -1
 
