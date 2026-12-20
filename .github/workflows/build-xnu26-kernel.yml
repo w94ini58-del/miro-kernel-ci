@@ -34,9 +34,13 @@ jobs:
 
       - name: 装构建工具
         run: |
-          brew install make unifdef coreutils
-          echo "$(brew --prefix)/opt/coreutils/libexec/gnubin" >> "$GITHUB_PATH"
-          nproc
+          brew install make unifdef
+          echo "$(brew --prefix)/opt/make/libexec/gnubin" >> "$GITHUB_PATH"
+          mkdir -p "$RUNNER_TEMP/nproc-shim"
+          echo '#!/bin/sh' > "$RUNNER_TEMP/nproc-shim/nproc"
+          echo 'sysctl -n hw.ncpu' >> "$RUNNER_TEMP/nproc-shim/nproc"
+          chmod +x "$RUNNER_TEMP/nproc-shim/nproc"
+          echo "$RUNNER_TEMP/nproc-shim" >> "$GITHUB_PATH"
           echo "$(brew --prefix)/opt/make/libexec/gnubin" >> "$GITHUB_PATH"
           gmake --version | head -1
 
