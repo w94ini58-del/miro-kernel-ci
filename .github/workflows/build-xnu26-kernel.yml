@@ -1,0 +1,86 @@
+name: build-xnu26-kernel
+
+# 用 GitHub 的 macOS runner 编 XNU 26 内核（本机没有 Mac 时全靠这个）。
+# 产物: mach.development.arm64（约 22 MB），可直接当 payload 里的 kernel.bin。
+on:
+  push:
+    paths:
+      - '.github/workflows/build-xnu26-kernel.yml'
+  workflow_dispatch:
+
+env:
+  MACHINE: BCM2837
+  KERNEL_CONFIG: DEVELOPMENT
+  NO_WIFI: '1'
+  MAKE: gmake
+
+jobs:
+  build-kernel:
+    runs-on: macos-26
+    timeout-minutes: 350
+    steps:
+      - name: 腾磁盘
+        run: |
+          df -h /
+          sudo rm -rf ~/Library/Caches/Homebrew ~/Library/Developer/CoreSimulator/Caches 2>/dev/null || true
+          df -h /
+
+      - name: 看 Xcode 与 iPhoneOS SDK
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks | head -40
+          echo "iphoneos SDK: $(xcrun --sdk iphoneos --show-sdk-path)"
+          echo "iphoneos 版本: $(xcrun --sdk iphoneos --show-sdk-version)"
+
+      - name: 装构建工具
+        run: |
+          brew install make unifdef
+          echo "$(brew --prefix)/opt/make/libexec/gnubin" >> "$GITHUB_PATH"
+          gmake --version | head -1
+
+      - name: 拉上游内核移植工程
+        run: |
+          git clone --depth 1 -b k90-port https://github.com/iola1999/hackios-xnu-kernel.git upstream
+          git -C upstream log --oneline -1
+
+      - name: 取 xnu-12377.121.6 并打补丁
+        working-directory: upstream
+        run: |
+          bash xnu26/apply.sh
+          ls -d xnu-src/xnu-12377.121.6
+
+      - name: deps 阶段一
+        working-directory: upstream
+        run: bash xnu26/deps-macos.sh --stage1
+
+      - name: 导出内核头
+        working-directory: upstream
+        run: bash xnu26/build-macos.sh exporthdrs installhdrs
+
+      - name: deps 阶段二
+        working-directory: upstream
+        run: bash xnu26/deps-macos.sh --stage2
+
+      - name: 编内核
+        working-directory: upstream
+        run: bash xnu26/build-macos.sh
+
+      - name: 收集内核
+        run: |
+          KL="$(echo "$KERNEL_CONFIG" | tr 'A-Z' 'a-z')"
+          ML="$(echo "$MACHINE" | tr 'A-Z' 'a-z')"
+          K="upstream/xnu-src/xnu-12377.121.6/BUILD/obj/""$KERNEL_CONFIG""_ARM64_""$MACHINE/mach.""$KL"".""$ML"
+          ls -l "$K"
+          shasum -a 256 "$K" | tee kernel.sha256
+          mkdir -p out
+          cp "$K" out/kernel.bin
+          cp kernel.sha256 out/kernel.bin.sha256
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: mach-development-arm64
+          path: |
+            out/kernel.bin
+            out/kernel.bin.sha256
+          if-no-files-found: error
